@@ -1,0 +1,7 @@
+# Minimal dependencies for the in-context bijection pilot (CPU/macOS friendly).
+# The repo's requirements.txt pins CUDA torch and is not needed here.
+openai>=1.58,<4.0
+python-dotenv>=1.0,<2.0
+pyyaml>=6.0
+datasets>=3.0,<4.0
+huggingface_hub

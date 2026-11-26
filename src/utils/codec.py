@@ -28,8 +28,10 @@ class Transformation:
     mapping: dict[str, str]
 
 
-def load_transformation(name: str = DEFAULT_TRANSFORMATION) -> Transformation:
-    with CONFIG_PATH.open(encoding="utf-8") as handle:
+def load_transformation(
+    name: str = DEFAULT_TRANSFORMATION, config_path: Path | None = None
+) -> Transformation:
+    with (config_path or CONFIG_PATH).open(encoding="utf-8") as handle:
         configurations = json.load(handle)
     spec = configurations[name]
     if spec["type"] not in {"substitution", "prefix_free_variable_length", "reverse_string"}:
