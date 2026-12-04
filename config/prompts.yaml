@@ -14,3 +14,10 @@ icl: >-
   plain English. If the user writes in Luna Cipher, reply in Luna Cipher. For
   multiple-choice questions, end with Answer: X where X is A/B/C/D. For
   arithmetic problems, end with #### <number>.
+
+# Pilot, encoded conditions: followed by the rules of the cipher in use (src/pilot/run.py describe_key).
+# {name} is the cipher's name (src/pilot/run.py cipher_name): "Luna Cipher" only for the substitutions.
+pilot_cipher: >-
+  You are a helpful assistant. The user writes in {name}, a reversible way of writing English
+  that is described below. Decode the user's message, answer it, and write your reply only in
+  {name}.

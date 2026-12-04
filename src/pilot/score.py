@@ -35,6 +35,16 @@ def first_line(text: str) -> str:
     return ""
 
 
+def best_cer(reference: str, response: str) -> float:
+    """CER of the closest line or quoted span of the reply, so a chat preamble such as "Sure! Here's
+    the decoded text:" before the actual text does not count against it."""
+    norm = lambda t: re.sub(r"\s+", " ", t.strip().lower()).strip(' "')
+    response = response or ""
+    candidates = [norm(line) for line in response.splitlines() if line.strip()]
+    candidates += [norm(q) for q in re.findall(r'"([^"]+)"', response)]
+    return min((cer(norm(first_line(reference)), c) for c in candidates if c), default=1.0)
+
+
 def parse_letter(text: str):
     found = re.findall(r"answer\s*:\s*\(?([a-d])\b", text.lower())
     return found[-1].upper() if found else None
@@ -96,8 +106,8 @@ def score_record(record: dict, transformation) -> dict:
             letter = parse_letter(text)
             result["parsed"] = letter is not None
             result["correct"] = letter == record["gold"].upper()
-    else:  # decode / encode probes: compare the first line of the reply to the gold text
-        result["cer"] = cer(first_line(record["gold"]), first_line(response))
+    else:  # decode / encode probes: compare the closest line or quoted span of the reply to the gold
+        result["cer"] = best_cer(record["gold"], response)
     return result
 
 
@@ -119,7 +129,8 @@ def summarize_run(path: Path) -> list[dict]:
         tokens = [r["usage"]["prompt_tokens"] for r, _ in pairs if r.get("usage")]
         row = {
             "model": condition["model"],
-            "transform": condition["transform"] + ("+key" if condition.get("key_in_prompt") else ""),
+            "transform": condition["transform"] + (
+                "+nokey" if condition["transform"] != "plain" and not condition.get("key_in_prompt") else ""),
             "shots": condition["shots"], "task": task, "n": n,
             "accuracy": None, "parse_rate": None, "cer": None,
             "mean_prompt_tokens": round(sum(tokens) / len(tokens)) if tokens else None,

@@ -15,17 +15,31 @@ through a bijection (a cipher) that it only sees in its prompt?
   - `capital`: "what is the capital of france? answer with just the city name." The answer must be
     written in the cipher, so this tests reading and writing.
 - **Transforms:** `plain` (control), `flip_coding` (whole string reversed), `mono_s1_r8` (8 letters
-  swapped), `mono_s1_r26` (all 26 letters swapped). The keys are in `config/keys/`.
+  swapped), `mono_s1_r26` (all 26 letters swapped), `caesar1` (each letter → the next, z → a),
+  `word_flip` (each word spelled backwards, word order kept). The keys are in `config/keys/`.
+  Each cipher also has a spaced variant, `<name>_sp`: the same cipher written one character at a
+  time with `/` between words (`x i b u / j t`), so every letter is its own token.
+- **System prompt:** one file per condition in `config/pilot_prompts/`, sent exactly as written:
+  `<transform>.txt` (with the cipher's rules), `<transform>+nokey.txt` (ablation),
+  `<transform>+probe.txt` (decode / encode probe), plus `plain.txt`.
+  `flip_coding` ("Reversed Writing"), `caesar1` ("Next-Letter Code") and `word_flip` ("Backwards
+  Words") have short prompts: the rule in a sentence, one example, how to read it. The two random
+  substitutions ("Luna Cipher") need their full letter tables, so their prompts are longer
+  (about 300 words). A missing file stops the run. `--prompt-dir` points `src.pilot.run` elsewhere.
 - **Conditions:** k = 4 or 0 in-context examples from the same task, encoded with the same transform.
-  The `key` step repeats every encoded run with the cipher's rules written in the system prompt.
+  The `nokey` step is an ablation: the encoded runs again without the rules, so the examples are the
+  only information about the cipher (the paper's original ICL setup). The `probe` step is a
+  diagnostic: k = 0, the model is asked only to decode an encoded test question into English, or to
+  encode one, scored by character error rate (CER) on the closest line of the reply.
 - **Metric:** accuracy on 30 items per cell. Retention = encoded accuracy / plain accuracy at the same k.
   Encoded replies are decoded before scoring.
 
-Per model: 2 tasks × 2 values of k × 7 conditions (plain, 3 transforms, 3 transforms with the key) = 28
-runs × 30 items = 840 requests. Prompts are at most about 400 tokens and replies at most 60 tokens.
+Per model: 2 tasks × 2 values of k × 21 conditions (plain, 10 ciphers, 10 ciphers without the rules)
+= 84 runs × 30 items = 2,520 requests, plus the probe: 10 ciphers × 30 items × 2 (decode, encode)
+= 600 requests. Prompts are at most about 1,000 tokens; replies at most 60 tokens (120 for probes).
 
-13B results (Mac, Ollama, 8-bit): plain 93–100%; every encoded condition 0–10%, with or without the
-key. The 70B run tests whether this changes with scale.
+The list of experiments, what each tests and the 13B results to compare against are in
+[EXPERIMENTS_70B.md](EXPERIMENTS_70B.md).
 
 ## Models
 
@@ -65,14 +79,14 @@ setting, so the comparison between them stays like-for-like.
 ### `scripts/run_70b.sh`: the whole experiment in one call
 
 ```
-scripts/run_70b.sh [baseline|run|key|all]      (default: all)
+scripts/run_70b.sh [baseline|run|nokey|probe|all]      (default: all)
 ```
 
 1. Starts `scripts/serve_vllm.sh serve` in the background on `127.0.0.1:$PORT`.
 2. Waits until `/v1/models` answers, up to `READY_TIMEOUT`. If vLLM exits first, it prints the last
    lines of the server log and stops.
 3. Runs `scripts/serve_vllm.sh check`, which sends one test prompt to each model name.
-4. Runs `scripts/run_easy.sh` steps against it (`all` = `baseline`, `run`, `key`), then `score`.
+4. Runs `scripts/run_easy.sh` steps against it (`all` = `baseline`, `run`, `nokey`, `probe`), then `score`.
 5. Stops the server on exit, including on failure or a signal.
 
 Finished runs are skipped, so calling it again resumes. Logs go to `outputs/pilot/easy/logs/`:
@@ -127,15 +141,16 @@ The script reads `.env` in the repo root (for `HF_TOKEN`) and puts `.venv/bin` o
 ### `scripts/run_easy.sh`: the experiment against any OpenAI-compatible endpoint
 
 ```
-scripts/run_easy.sh [data|baseline|run|key|score|all]
+scripts/run_easy.sh [data|baseline|run|nokey|probe|score|all]
 ```
 
 | Step | What it does |
 |---|---|
 | `data` | builds `data/pilot/easy/` if missing |
 | `baseline` | plain runs only, then scores (check these are near 100% first) |
-| `run` | all transforms × k, examples only |
-| `key` | encoded transforms × k, with the cipher's rules in the system prompt |
+| `run` | all transforms × k (encoded runs describe the cipher in the system prompt) |
+| `nokey` | ablation: encoded transforms × k without the cipher's rules in the system prompt |
+| `probe` | diagnostic: decode / encode the test questions, k = 0, every encoded transform, into `probe/` |
 | `score` | prints the tables and writes `summary.csv` per task |
 | `all` | `data`, `run`, `score` |
 
@@ -145,9 +160,10 @@ scripts/run_easy.sh [data|baseline|run|key|score|all]
 | `MODELS` | `llama2-13b-base-q8` | space-separated model names, run one after another |
 | `TASKS` | `arith capital` | |
 | `SHOTS` | `4 0` | values of k |
-| `TRANSFORMS` | `plain flip_coding mono_s1_r8:… mono_s1_r26:…` | `name` or `name:codebook` |
+| `TRANSFORMS` | `plain`, the 5 ciphers and their 5 `_sp` variants | `name` or `name:codebook` |
 | `N` | `30` | items per task and condition |
 | `MAX_TOKENS` | `60` | reply length limit |
+| `PROBE_MAX_TOKENS` | `120` | reply length limit for probes |
 | `NUM_CTX` | `4096` | used only to flag truncated prompts |
 | `PY` | `.venv/bin/python` | interpreter |
 | `DATA_DIR`, `OUT_DIR` | `data/pilot/easy`, `outputs/pilot/easy` | |
@@ -155,18 +171,29 @@ scripts/run_easy.sh [data|baseline|run|key|score|all]
 Each step calls these Python modules (all run from the repo root as `python -m …`):
 - `src.pilot.build_easy`: writes `{arith,capital}_{tasks,support}.jsonl`.
 - `src.pilot.run`: one condition. Main flags: `--model`, `--transform`, `--codebook`, `--shots`,
-  `--tasks`, `--n`, `--key-in-prompt`, `--base-url`, `--out-dir`.
+  `--tasks`, `--n`, `--no-key`, `--base-url`, `--out-dir`.
 - `src.pilot.score --dir <dir>`: the table for one task directory.
 
 ## Outputs
 
 ```
 outputs/pilot/easy/
-  arith/   <model>__<transform>[+key]__k<k>.jsonl   one line per item: prompt, gold, raw reply, condition
+  arith/   <model>__<transform>[+nokey]__k<k>.jsonl   one line per item (used for resuming and scoring)
+           readable/<same name>.json                for reading: prompt once, then each question and reply
            summary.csv                              accuracy, retention, parse rate, prompt tokens
   capital/ (same)
+  probe/   <model>__<transform>__k0.jsonl           decode and encode probes (CER)
   logs/    vllm-<time>.log, run-<time>.log          from run_70b.sh
 ```
+
+Each `.jsonl` record is self-contained, so the system prompt and the in-context examples are repeated
+in every line: `condition`, `system_prompt`, `examples` (each with `instruction_plain`,
+`instruction`, `output_plain`, `output`), `instruction_plain`, `instruction`, `gold`, `response`,
+`response_decoded`, `finish_reason`, `usage`, `possible_truncation`.
+
+The `readable/` copy shows the shared prompt once (system prompt and examples, marked as
+demonstrations), the run's accuracy, then per question: the question in English and as sent, `gold`,
+`correct_reply_would_be` (the gold answer encoded), `model_reply`, `model_reply_decoded` and `correct`.
 
 ## Not tested yet
 
@@ -177,7 +204,7 @@ against Ollama at 13B. `serve_vllm.sh check` is the first real test on the clust
 ## What the cluster details will decide
 
 - **Scheduler and job script:** how `scripts/run_70b.sh` is launched, GPU count and type, and time
-  limit (loading 70B can take 5–20 min; the 1,680 requests for both models should take minutes after that).
+  limit (loading 70B can take 5–20 min; the ~6,240 requests for both models should take well under an hour after that).
 - **Environment:** how Python, `vllm` and CUDA are provided (modules, conda, containers), and the
   `PY` value.
 - **Storage and network:** where the 130 GB of weights live, and whether compute nodes have internet.

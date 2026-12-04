@@ -8,7 +8,7 @@
 
 Each task gets a test file and a disjoint support pool (in-context examples from the same task):
 
-    python -m src.pilot.build_easy            # writes data/pilot/easy/{task}_{tasks,support}.jsonl
+    python -m src.pilot.build_easy            # writes data/pilot/easy/{task}_{tasks,support}.jsonl, probe_tasks.jsonl
 """
 
 import argparse
@@ -74,6 +74,7 @@ def main():
 
     out = resolve_path(args.out_dir)
     out.mkdir(parents=True, exist_ok=True)
+    probes = []  # the test questions themselves, for the decode / encode probes
     for task, build in (("arith", arith_items), ("capital", capital_items)):
         items = build(random.Random(args.seed))
         support, test = items[: args.support], items[args.support:]
@@ -84,7 +85,12 @@ def main():
         with (out / f"{task}_tasks.jsonl").open("w") as f:
             for i, r in enumerate(test):
                 f.write(json.dumps({"id": f"{task}{i}", "task": task, **r}) + "\n")
+                probes.append({"id": f"probe_{task}{i}", "task": "probe", "prompt": r["prompt"], "gold": ""})
         print(f"{task}: {len(test)} test, {len(support)} support")
+
+    with (out / "probe_tasks.jsonl").open("w") as f:
+        f.writelines(json.dumps(r) + "\n" for r in probes)
+    print(f"probe: {len(probes)} sentences (the test questions of both tasks)")
 
 
 if __name__ == "__main__":
