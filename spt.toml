@@ -1,0 +1,17 @@
+# Container for the 70B retention pilot (scripts/run_70b.sh). Same image as BackdoorLLM; vLLM and
+# the pilot's Python deps come from the uv venv (.venv -> $SCRATCH/spt-trojan-detection/.venv),
+# not from the image's NGC torch. Single node: tensor parallel over NVLink, no NCCL network plugin.
+image = "/iopsstor/scratch/cscs/spasini/ce-images/backdoorllm.sqsh"
+
+mounts = [
+    "/capstor",
+    "/iopsstor",
+    "/users/spasini",
+]
+
+workdir = "/users/spasini/spt-trojan-detection"
+
+[env]
+CUDA_CACHE_DISABLE = "1"
+MPICH_GPU_SUPPORT_ENABLED = "0"
+SSL_CERT_FILE = ""

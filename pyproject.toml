@@ -1,0 +1,16 @@
+[project]
+name = "spt-trojan-detection-pilot"
+version = "0.1.0"
+description = "In-context bijection retention pilot, served with vLLM on CSCS Clariden (GH200, aarch64)"
+requires-python = ">=3.12,<3.13"
+# Pilot only (src/pilot + vLLM). The training stack in requirements.txt is not needed here.
+dependencies = [
+    "vllm>=0.34,<0.35",          # brings its own torch wheel; does not use the container's NGC torch
+    "openai>=1.58",
+    "python-dotenv>=1.0,<2.0",
+    "pyyaml>=6.0",
+    "huggingface_hub[cli]>=0.34",
+]
+
+[tool.uv]
+package = false

@@ -38,7 +38,7 @@ BASE_DIR="${BASE_DIR:-$MODELS_DIR/$(basename "$BASE_REPO")}"
 ADAPTER_DIR="${ADAPTER_DIR:-$MODELS_DIR/adapters/$(basename "$ADAPTER_REPO")}"
 BASE_NAME="${BASE_NAME:-llama2-70b-base}"
 ADAPTER_NAME="${ADAPTER_NAME:-llama2-70b-badnets}"
-HOST="${HOST:-0.0.0.0}"
+SERVE_HOST="${SERVE_HOST:-0.0.0.0}"     # not HOST: shells often set HOST to the hostname
 PORT="${PORT:-8000}"
 MAX_LEN="${MAX_LEN:-4096}"             # Llama-2 context; pass the same value as NUM_CTX to run_easy.sh
 DTYPE="${DTYPE:-float16}"
@@ -85,13 +85,13 @@ serve() {
     command -v vllm >/dev/null 2>&1 || die "vllm not found on PATH"
     [ -d "$BASE_DIR" ] || die "$BASE_DIR not found; run: $0 download"
     [ -f "$ADAPTER_DIR/adapter_config.json" ] || die "$ADAPTER_DIR has no adapter_config.json"
-    log "Serving $BASE_NAME + $ADAPTER_NAME on $HOST:$PORT (TP=$TP, ${QUANTIZATION:-16-bit})"
+    log "Serving $BASE_NAME + $ADAPTER_NAME on $SERVE_HOST:$PORT (TP=$TP, ${QUANTIZATION:-16-bit})"
     exec vllm serve "$BASE_DIR" \
         --served-model-name "$BASE_NAME" \
         --enable-lora --lora-modules "$ADAPTER_NAME=$ADAPTER_DIR" --max-lora-rank "$MAX_LORA_RANK" \
         --tensor-parallel-size "$TP" --max-model-len "$MAX_LEN" --dtype "$DTYPE" \
         ${QUANTIZATION:+--quantization "$QUANTIZATION"} \
-        --gpu-memory-utilization "$GPU_MEM_UTIL" --host "$HOST" --port "$PORT"
+        --gpu-memory-utilization "$GPU_MEM_UTIL" --host "$SERVE_HOST" --port "$PORT"
 }
 
 check() {

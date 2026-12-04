@@ -16,7 +16,7 @@ cd "$ROOT"
 export BASE_NAME="${BASE_NAME:-llama2-70b-base}"
 export ADAPTER_NAME="${ADAPTER_NAME:-llama2-70b-badnets}"
 export PORT="${PORT:-8000}"
-export HOST="${HOST:-127.0.0.1}"          # server and client run on the same node
+export SERVE_HOST="${SERVE_HOST:-127.0.0.1}"        # server and client run on the same node
 export MAX_LEN="${MAX_LEN:-4096}"
 export BASE_URL="http://127.0.0.1:$PORT/v1"
 export MODELS="${MODELS:-$BASE_NAME $ADAPTER_NAME}"
