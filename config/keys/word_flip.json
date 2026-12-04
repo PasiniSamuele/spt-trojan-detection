@@ -1,0 +1,7 @@
+{
+  "word_flip": {
+    "name": "word_flip",
+    "type": "reverse_words",
+    "mapping": {}
+  }
+}

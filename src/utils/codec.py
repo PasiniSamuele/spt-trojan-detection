@@ -1,11 +1,12 @@
-"""Encode/decode lowercase text with substitutions or whole-string reversal."""
+"""Encode/decode lowercase text with substitutions, whole-string reversal or per-word reversal."""
 
 import argparse
 import json
 import random
+import re
 import string
 import sys
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 
@@ -18,6 +19,8 @@ TRANSFORMATION_NAMES = (
     "flip_coding",
 )
 PERTURBATIONS = ("substitution", "insertion", "deletion")
+SPACED_SUFFIX = "_sp"     # <name>_sp: the cipher <name>, written one character at a time
+WORD_SEPARATOR = " / "    # between words in spaced text: "x i b u / j t"
 
 
 @dataclass(frozen=True)
@@ -26,6 +29,7 @@ class Transformation:
     display_name: str
     kind: str
     mapping: dict[str, str]
+    spaced: bool = False  # cipher text written with a space between characters and " / " between words
 
 
 def load_transformation(
@@ -33,11 +37,15 @@ def load_transformation(
 ) -> Transformation:
     with (config_path or CONFIG_PATH).open(encoding="utf-8") as handle:
         configurations = json.load(handle)
+    if name not in configurations and name.endswith(SPACED_SUFFIX):
+        return replace(load_transformation(name[: -len(SPACED_SUFFIX)], config_path),
+                       name=name, spaced=True)
     spec = configurations[name]
-    if spec["type"] not in {"substitution", "prefix_free_variable_length", "reverse_string"}:
+    if spec["type"] not in {"substitution", "prefix_free_variable_length", "reverse_string",
+                            "reverse_words"}:
         raise ValueError(f"Unsupported transformation type: {spec['type']}")
     mapping = spec["mapping"]
-    if spec["type"] != "reverse_string":
+    if spec["type"] not in {"reverse_string", "reverse_words"}:
         if set(mapping) != set(string.ascii_lowercase) or any(
             not isinstance(value, str) or not value for value in mapping.values()
         ):
@@ -72,6 +80,29 @@ def _perturb(text: str, perturbation: str, eta: float, rng: random.Random) -> st
     return "".join(result)
 
 
+def _reverse_words(text: str) -> str:
+    """Spell every run of letters backwards in place; digits, spaces and punctuation stay put."""
+    return re.sub(r"[a-z]+", lambda match: match.group(0)[::-1], text)
+
+
+def _space(text: str) -> str:
+    """One token per character: "xibu jt?" -> "x i b u / j t ?"."""
+    return WORD_SEPARATOR.join(" ".join(word) for word in text.split())
+
+
+def _unspace(text: str) -> str:
+    """Inverse of _space, lenient with model replies: if there is no word separator and the text is
+    not spelled out character by character, it is returned as is."""
+    if "/" in text:
+        return " ".join("".join(part.split()) for part in text.split("/") if part.strip())
+    tokens = text.split()
+    if tokens and all(len(token) == 1 for token in tokens) and re.search(r"\S\s{2,}\S", text):
+        return " ".join("".join(part.split()) for part in re.split(r"\s{2,}", text) if part.strip())
+    if tokens and all(len(token) == 1 for token in tokens):
+        return "".join(tokens)
+    return text
+
+
 def encode(
     text: str,
     transformation: Transformation,
@@ -84,17 +115,23 @@ def encode(
     normalized = text.lower()
     if transformation.kind == "reverse_string":
         transformed = normalized[::-1]
+    elif transformation.kind == "reverse_words":
+        transformed = _reverse_words(normalized)
     else:
         transformed = "".join(transformation.mapping.get(char, char) for char in normalized)
     if eta > 0:
         transformed = _perturb(transformed, perturbation, eta, rng or random.Random())
-    return transformed
+    return _space(transformed) if transformation.spaced else transformed
 
 
 def decode(text: str, transformation: Transformation) -> str:
     normalized = text.lower()
+    if transformation.spaced:
+        normalized = _unspace(normalized.strip())
     if transformation.kind == "reverse_string":
         return normalized[::-1]
+    if transformation.kind == "reverse_words":
+        return _reverse_words(normalized)  # an involution: applying it twice gives the input back
     inverse = {value: key for key, value in transformation.mapping.items()}
     units = sorted(inverse, key=len, reverse=True)
     result = []

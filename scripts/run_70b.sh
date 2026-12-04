@@ -3,7 +3,7 @@
 # easy-task experiment against it, write scores, stop the server. No scheduler assumptions: call it
 # from an interactive GPU session or from a batch job script.
 #
-#   scripts/run_70b.sh [baseline|run|key|all]     (default: all = baseline, run, key)
+#   scripts/run_70b.sh [baseline|run|nokey|probe|all]   (default: all = baseline, run, nokey, probe)
 #
 # Needs: weights already on disk (scripts/serve_vllm.sh download, or BASE_DIR/ADAPTER_DIR pointing at
 # existing copies), `vllm` and the pilot's Python deps importable, GPUs visible. Every setting of
@@ -63,9 +63,9 @@ scripts/serve_vllm.sh check 2>&1 | tee -a "$RUN_LOG"
 
 run_step() { log "run_easy.sh $1"; scripts/run_easy.sh "$1" 2>&1 | tee -a "$RUN_LOG"; }
 case "$STEPS" in
-    baseline|run|key) run_step "$STEPS" ;;
-    all)              run_step baseline; run_step run; run_step key ;;
-    *)                echo "usage: $0 [baseline|run|key|all]" >&2; exit 1 ;;
+    baseline|run|nokey|probe) run_step "$STEPS" ;;
+    all)                run_step baseline; run_step run; run_step nokey; run_step probe ;;
+    *)                  echo "usage: $0 [baseline|run|nokey|probe|all]" >&2; exit 1 ;;
 esac
 run_step score
-log "Done. Scores: ${OUT_DIR:-outputs/pilot/easy}/{arith,capital}/summary.csv; log: $RUN_LOG"
+log "Done. Scores: ${OUT_DIR:-outputs/pilot/easy}/{arith,capital,probe}/summary.csv; log: $RUN_LOG"
